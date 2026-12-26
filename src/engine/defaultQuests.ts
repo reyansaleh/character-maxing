@@ -10,7 +10,7 @@ function q(
   name: string,
   stat: Stat,
   xp: number,
-  opts: { days?: number[]; required?: boolean; group?: string; kind?: QuestKind; bonus?: boolean; hint?: string } = {},
+  opts: { days?: number[]; required?: boolean; group?: string; kind?: QuestKind; bonus?: boolean; training?: boolean; hint?: string } = {},
 ): QuestDef {
   return {
     id,
@@ -25,6 +25,7 @@ function q(
         group: opts.group,
         kind: opts.kind ?? 'check',
         bonus: opts.bonus,
+        training: opts.training,
         hint: opts.hint,
         order: order++,
       },
@@ -46,8 +47,8 @@ export function defaultQuests(from: Day): QuestDef[] {
     q('hair', from, 'Hair routine for the day', 'look', 5, { kind: 'hair' }),
     q('outfit_lay', from, "Night: lay out tomorrow's full outfit, shoes included", 'look', 10, { required: true }),
     // Body: 70 XP (20 on Saturday)
-    q('kick', from, 'Kickboxing', 'body', 30, { days: [1, 2, 3, 5] }),
-    q('lift', from, 'Lift (Nippard program)', 'body', 30, { days: [4, 0] }),
+    q('kick', from, 'Kickboxing', 'body', 30, { days: [1, 2, 3, 5], training: true }),
+    q('lift', from, 'Lift (Nippard program)', 'body', 30, { days: [4, 0], training: true }),
     q('shower_post', from, 'Shower right after training, before sitting down or touching my phone', 'body', 20, {
       days: NOT_SAT,
       required: true,
@@ -77,6 +78,9 @@ export function defaultSettings(startDay: Day): Settings {
   return {
     book: 'The Way of the Superior Man',
     booksFinished: 0,
+    bookLog: [],
+    lastSeen: { level: 1, rank: 'E' },
+    theme: null,
     skill: {
       name: 'Learning how to dress',
       startDay,
@@ -108,3 +112,6 @@ export const HAIR_BY_WEEKDAY: Record<number, string> = {
   5: 'Water rinse only, after kickboxing',
   6: 'Bonnet at night',
 }
+
+export const emptyRewards = () => ({ claimed: {}, custom: {} })
+export const emptyGame = () => ({ title: null, bosses: [], jobs: {}, shadows: [] })

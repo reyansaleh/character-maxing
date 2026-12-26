@@ -1,4 +1,5 @@
-import type { Data, DayLog, Profile, QuestDef, Settings } from './engine/types'
+import { migrate } from './engine/migrate'
+import type { Data, DayLog, Game, Profile, QuestDef, Rewards, Settings } from './engine/types'
 
 // All data lives in IndexedDB on this phone. Three stores:
 //  meta   = profile, settings, quests (one record each)
@@ -39,20 +40,23 @@ export async function loadAll(): Promise<Data | null> {
   try {
     const tx = db.transaction(['meta', 'days'], 'readonly')
     const meta = tx.objectStore('meta')
-    const [profile, settings, quests, days] = await Promise.all([
+    const [profile, settings, quests, rewards, game, days] = await Promise.all([
       get(meta.get('profile')) as Promise<Profile | undefined>,
       get(meta.get('settings')) as Promise<Settings | undefined>,
       get(meta.get('quests')) as Promise<QuestDef[] | undefined>,
+      get(meta.get('rewards')) as Promise<Rewards | undefined>,
+      get(meta.get('game')) as Promise<Game | undefined>,
       get(tx.objectStore('days').getAll()) as Promise<DayLog[]>,
     ])
     if (!profile || !settings || !quests) return null
-    return { profile, settings, quests, days: Object.fromEntries(days.map((d) => [d.day, d])) }
+    // older saves (stage 1) get the new fields filled in here
+    return migrate({ profile, settings, quests, rewards, game, days: Object.fromEntries(days.map((d) => [d.day, d])) })
   } finally {
     db.close()
   }
 }
 
-export async function saveMeta(key: 'profile' | 'settings' | 'quests', value: unknown): Promise<void> {
+export async function saveMeta(key: 'profile' | 'settings' | 'quests' | 'rewards' | 'game', value: unknown): Promise<void> {
   const db = await open()
   try {
     const tx = db.transaction('meta', 'readwrite')
@@ -76,6 +80,45 @@ export async function saveDay(log: DayLog): Promise<void> {
 
 export type PhotoRecord = { id: string; [k: string]: unknown }
 
+/** Saves settings, quests, rewards and game in one go (all small). */
+export async function saveAllMeta(data: Data): Promise<void> {
+  const db = await open()
+  try {
+    const tx = db.transaction('meta', 'readwrite')
+    const m = tx.objectStore('meta')
+    m.put(data.profile, 'profile')
+    m.put(data.settings, 'settings')
+    m.put(data.quests, 'quests')
+    m.put(data.rewards, 'rewards')
+    m.put(data.game, 'game')
+    await done(tx)
+  } finally {
+    db.close()
+  }
+}
+
+export async function savePhoto(p: PhotoRecord): Promise<void> {
+  const db = await open()
+  try {
+    const tx = db.transaction('photos', 'readwrite')
+    tx.objectStore('photos').put(p)
+    await done(tx)
+  } finally {
+    db.close()
+  }
+}
+
+export async function deletePhoto(id: string): Promise<void> {
+  const db = await open()
+  try {
+    const tx = db.transaction('photos', 'readwrite')
+    tx.objectStore('photos').delete(id)
+    await done(tx)
+  } finally {
+    db.close()
+  }
+}
+
 export async function loadPhotos(): Promise<PhotoRecord[]> {
   const db = await open()
   try {
@@ -94,6 +137,8 @@ export async function replaceAll(data: Data, photos?: PhotoRecord[]): Promise<vo
     meta.put(data.profile, 'profile')
     meta.put(data.settings, 'settings')
     meta.put(data.quests, 'quests')
+    meta.put(data.rewards, 'rewards')
+    meta.put(data.game, 'game')
     const days = tx.objectStore('days')
     days.clear()
     for (const d of Object.values(data.days)) days.put(d)

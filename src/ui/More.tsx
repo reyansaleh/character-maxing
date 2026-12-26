@@ -1,36 +1,139 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { loadPhotos } from '../db'
 import { makeBackup, parseBackup, type ParseResult } from '../engine/backup'
-import type { Data, Day } from '../engine/types'
+import { computeAll } from '../engine/game'
+import { RANKS } from '../engine/levels'
 import { skillText } from '../engine/weekly'
-import { patchSettings, replaceEverything, useStore } from '../store'
+import type { Data, Day } from '../engine/types'
+import { finishBook, patchSettings, replaceEverything, setMute, setTheme, useStore } from '../store'
+import { Challenges } from './Challenges'
+import { Editor } from './Editor'
+import { IconChevron } from './icons'
+import { Photos } from './Photos'
+import { RANK_COLOR, unlockedColors } from './theme'
+import { useMemo } from 'react'
 
-export function More({ data, today }: { data: Data; today: Day }) {
+export type MoreSub = 'challenges' | 'editor' | 'photos' | 'steps' | 'look' | 'backup' | 'before' | null
+
+export function More({ data, today, sub, setSub }: { data: Data; today: Day; sub: MoreSub; setSub: (s: MoreSub) => void }) {
+  const full = useMemo(() => computeAll(data, today), [data, today])
+  const needsSkill = skillText(data.settings, today).needsNext
+  const badge = full.gates.filter((g) => g.status === 'open').length + full.jobs.filter((j) => j.status === 'held').length + full.candidates.length + (full.currentBoss ? 0 : 1)
+
+  const titles: Record<Exclude<MoreSub, null>, string> = {
+    challenges: 'Challenges',
+    editor: 'Quest editor',
+    photos: 'Progress photos',
+    steps: 'Reading and weekly steps',
+    look: 'Colour and sound',
+    backup: 'Backup and storage',
+    before: 'Before and now',
+  }
+
+  if (sub) {
+    return (
+      <main className="screen">
+        <header className="ov-head">
+          <button className="iconbtn" onClick={() => setSub(null)} aria-label="Back to More">
+            <IconChevron dir="left" />
+          </button>
+          <b>{titles[sub]}</b>
+        </header>
+        {sub === 'challenges' && <Challenges data={data} today={today} />}
+        {sub === 'editor' && <Editor data={data} today={today} />}
+        {sub === 'photos' && <Photos data={data} today={today} />}
+        {sub === 'steps' && <Steps data={data} today={today} />}
+        {sub === 'look' && <Look data={data} rankIndex={full.rankIndex} rank={full.rank} />}
+        {sub === 'backup' && (
+          <>
+            <Backup data={data} />
+            <Storage />
+          </>
+        )}
+        {sub === 'before' && <Before data={data} />}
+      </main>
+    )
+  }
+
+  const item = (id: Exclude<MoreSub, null>, label: string, hint: string, extra?: ReactNode) => (
+    <button key={id} className="menu" onClick={() => setSub(id)}>
+      <span className="qtext">
+        <span className="qtitle">{label}</span>
+        <span className="qsub">{hint}</span>
+      </span>
+      {extra}
+      <IconChevron dir="right" />
+    </button>
+  )
   return (
     <main className="screen">
-      <Before data={data} />
-      <Reading data={data} />
-      {skillText(data.settings, today).needsNext && <NextSkill data={data} today={today} />}
-      <WeeklySteps data={data} today={today} />
-      <Backup data={data} />
-      <Storage />
+      <section className="panel menulist">
+        <div className="panel-tag">MORE</div>
+        {item('challenges', 'Challenges', 'Job change, gate, monthly boss, shadow army', badge > 0 ? <span className="badge">{badge}</span> : null)}
+        {item('editor', 'Quest editor', 'Add, change, delete and reorder quests')}
+        {item('photos', 'Progress photos', 'Monthly photo and weight, compare with a slider')}
+        {item('before', 'Before and now', 'Your numbers from the day you started')}
+        {item('steps', 'Reading and weekly steps', 'Current book, Talk steps, current skill', needsSkill ? <span className="badge">1</span> : null)}
+        {item('look', 'Colour and sound', 'Pick a rank colour, mute the sounds')}
+        {item('backup', 'Backup and storage', 'Export, import, keep your data safe')}
+      </section>
     </main>
   )
 }
 
+function Look({ data, rankIndex, rank }: { data: Data; rankIndex: number; rank: string }) {
+  const open = unlockedColors(rankIndex)
+  const cur = data.settings.theme && open.includes(data.settings.theme) ? data.settings.theme : null
+  return (
+    <>
+      <section className="panel stack">
+        <div className="panel-tag">COLOUR</div>
+        <p className="muted small">You can use your rank colour and every colour before it. New ones unlock as you rank up.</p>
+        <button className={'btn' + (!cur ? ' primary' : '')} onClick={() => setTheme(null)}>
+          Use my rank colour ({rank})
+        </button>
+        <div className="swatches">
+          {RANKS.map((r, i) => {
+            const on = i <= rankIndex
+            return (
+              <button key={r.name} className={'sw' + (cur === r.name ? ' on' : '')} disabled={!on} onClick={() => setTheme(r.name)} aria-pressed={cur === r.name} aria-label={`${r.name} colour${on ? '' : ', locked'}`}>
+                <i style={{ background: on ? RANK_COLOR[r.name] : 'transparent' }} />
+                <span>{r.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+      <section className="panel stack">
+        <div className="panel-tag">SOUND</div>
+        <label className="check">
+          <input type="checkbox" checked={!data.settings.mute} onChange={(e) => setMute(!e.target.checked)} /> Sounds on
+        </label>
+        <p className="muted small">A ding when you finish a quest, bigger sounds for level ups and rank ups.</p>
+      </section>
+    </>
+  )
+}
+
 function Before({ data }: { data: Data }) {
+  const { photos } = useStore()
   const p = data.profile
+  const last = photos.at(-1)
   const books = p.booksRead + data.settings.booksFinished
   return (
     <section className="panel">
       <div className="panel-tag">BEFORE AND NOW</div>
       <table className="cmp">
         <thead>
-          <tr><th></th><th>Before ({p.startDate})</th><th>Now</th></tr>
+          <tr>
+            <th></th>
+            <th>Before ({p.startDate})</th>
+            <th>Now</th>
+          </tr>
         </thead>
         <tbody>
-          <tr><td>Weight</td><td>{p.weight}</td><td className="muted">added with photos</td></tr>
-          <tr><td>Max push-ups</td><td>{p.maxPushups}</td><td className="muted">added with photos</td></tr>
+          <tr><td>Weight</td><td>{p.weight}</td><td>{last ? last.weight : <span className="muted">add in Progress photos</span>}</td></tr>
+          <tr><td>Max push-ups</td><td>{p.maxPushups}</td><td>{last?.pushups ?? <span className="muted">add in Progress photos</span>}</td></tr>
           <tr><td>Books read</td><td>{p.booksRead}</td><td>{books}</td></tr>
         </tbody>
       </table>
@@ -38,47 +141,88 @@ function Before({ data }: { data: Data }) {
   )
 }
 
-function WeeklySteps({ data, today }: { data: Data; today: Day }) {
+function Steps({ data, today }: { data: Data; today: Day }) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
   const [talk, setTalk] = useState(data.settings.talk.steps.join('\n'))
   const [skillName, setSkillName] = useState(data.settings.skill.name)
   const [skill, setSkill] = useState(data.settings.skill.steps.join('\n'))
   const [restart, setRestart] = useState(false)
+  const needs = skillText(data.settings, today).needsNext
   const lines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean)
   return (
-    <section className="panel">
-      <div className="panel-tag">WEEKLY STEPS</div>
-      <label>
-        Talk steps (one per line). It stays on the last line until you edit it.
-        <textarea rows={5} value={talk} onChange={(e) => setTalk(e.target.value)} />
-      </label>
-      <button
-        className="btn"
-        disabled={!lines(talk).length}
-        onClick={() => patchSettings((s) => ({ ...s, talk: { ...s.talk, steps: lines(talk) } }))}
-      >
-        Save talk steps
-      </button>
-      <label>
-        Current skill
-        <input value={skillName} onChange={(e) => setSkillName(e.target.value)} />
-      </label>
-      <label>
-        Skill steps (one per line, one per week)
-        <textarea rows={5} value={skill} onChange={(e) => setSkill(e.target.value)} />
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={restart} onChange={(e) => setRestart(e.target.checked)} /> Start again from step 1 today
-      </label>
-      <button
-        className="btn"
-        disabled={!lines(skill).length || !skillName.trim()}
-        onClick={() =>
-          patchSettings((s) => ({ ...s, skill: { name: skillName.trim(), steps: lines(skill), startDay: restart ? today : s.skill.startDay } }))
-        }
-      >
-        Save skill
-      </button>
-    </section>
+    <>
+      <section className="panel stack">
+        <div className="panel-tag">READING</div>
+        <p>
+          Now reading: <b>{data.settings.book}</b>
+        </p>
+        <p className="muted small">Books finished with this app: {data.settings.booksFinished}</p>
+        {open ? (
+          <form
+            className="stack"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!title.trim()) return
+              finishBook(title.trim(), today)
+              setOpen(false)
+              setTitle('')
+            }}
+          >
+            <label>
+              Next book title
+              <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+            </label>
+            <div className="rowbtns">
+              <button className="btn primary" disabled={!title.trim()}>Save</button>
+              <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <button className="btn" onClick={() => setOpen(true)}>Finished book</button>
+        )}
+      </section>
+
+      {needs && (
+        <section className="panel stack">
+          <div className="panel-tag">NEXT SKILL</div>
+          <p className="ok">You finished “{data.settings.skill.name}”. Enter your next skill and its 3 weekly steps below, then tick “Start again from step 1 today”.</p>
+        </section>
+      )}
+
+      <section className="panel stack">
+        <div className="panel-tag">TALK STEPS</div>
+        <label>
+          One per line. It stays on the last line until you edit it.
+          <textarea rows={5} value={talk} onChange={(e) => setTalk(e.target.value)} />
+        </label>
+        <button className="btn" disabled={!lines(talk).length} onClick={() => patchSettings((s) => ({ ...s, talk: { ...s.talk, steps: lines(talk) } }))}>
+          Save talk steps
+        </button>
+      </section>
+
+      <section className="panel stack">
+        <div className="panel-tag">CURRENT SKILL</div>
+        <label>
+          Skill
+          <input value={skillName} onChange={(e) => setSkillName(e.target.value)} />
+        </label>
+        <label>
+          Steps (one per line, one per week)
+          <textarea rows={5} value={skill} onChange={(e) => setSkill(e.target.value)} />
+        </label>
+        <label className="check">
+          <input type="checkbox" checked={restart || needs} onChange={(e) => setRestart(e.target.checked)} disabled={needs} /> Start again from step 1 today
+        </label>
+        <button
+          className="btn primary"
+          disabled={!lines(skill).length || !skillName.trim()}
+          onClick={() => patchSettings((s) => ({ ...s, skill: { name: skillName.trim(), steps: lines(skill), startDay: restart || needs ? today : s.skill.startDay } }))}
+        >
+          Save skill
+        </button>
+      </section>
+    </>
   )
 }
 
@@ -136,7 +280,7 @@ function Backup({ data }: { data: Data }) {
   }
 
   return (
-    <section className="panel">
+    <section className="panel stack">
       <div className="panel-tag">BACKUP</div>
       <label className="check">
         <input type="checkbox" checked={withPhotos} onChange={(e) => setWithPhotos(e.target.checked)} /> Include progress photos
@@ -170,73 +314,6 @@ function Storage() {
       <p className="small">
         Your data stays on this phone. {persisted === true ? 'The browser agreed to keep it.' : persisted === false ? 'The browser did not promise to keep it. Export a backup now and then.' : 'Checking…'}
       </p>
-    </section>
-  )
-}
-
-function Reading({ data }: { data: Data }) {
-  const [open, setOpen] = useState(false)
-  const [title, setTitle] = useState('')
-  return (
-    <section className="panel">
-      <div className="panel-tag">READING</div>
-      <p>Now reading: <b>{data.settings.book}</b></p>
-      <p className="muted small">Books finished with this app: {data.settings.booksFinished}</p>
-      {open ? (
-        <form
-          className="stack"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (!title.trim()) return
-            patchSettings((s) => ({ ...s, booksFinished: s.booksFinished + 1, book: title.trim() }))
-            setOpen(false)
-            setTitle('')
-          }}
-        >
-          <label>
-            Next book title
-            <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
-          </label>
-          <div className="rowbtns">
-            <button className="btn primary" disabled={!title.trim()}>Save</button>
-            <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
-          </div>
-        </form>
-      ) : (
-        <button className="btn" onClick={() => setOpen(true)}>Finished book</button>
-      )}
-    </section>
-  )
-}
-
-function NextSkill({ data, today }: { data: Data; today: Day }) {
-  const [name, setName] = useState('')
-  const [steps, setSteps] = useState(['', '', ''])
-  const ok = name.trim() && steps.every((x) => x.trim())
-  return (
-    <section className="panel">
-      <div className="panel-tag">NEXT SKILL</div>
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          e.preventDefault()
-          if (!ok) return
-          patchSettings((s) => ({ ...s, skill: { name: name.trim(), steps: steps.map((x) => x.trim()), startDay: today } }))
-        }}
-      >
-        <p className="ok">You finished “{data.settings.skill.name}”. Enter your next skill and its 3 weekly steps.</p>
-        <label>
-          Next skill
-          <input value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
-        {steps.map((x, i) => (
-          <label key={i}>
-            Week {i + 1}
-            <input value={x} onChange={(e) => setSteps(steps.map((y, j) => (j === i ? e.target.value : y)))} />
-          </label>
-        ))}
-        <button className="btn primary" disabled={!ok}>Start this skill today</button>
-      </form>
     </section>
   )
 }

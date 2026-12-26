@@ -1,3 +1,4 @@
+import { addDays, weekday } from './dates'
 import type { Computed, DayResult, Stat } from './types'
 import { STATS } from './types'
 
@@ -61,4 +62,47 @@ export function prevMonth(month: string): string {
 export function nextMonth(month: string): string {
   const [y, m] = month.split('-').map(Number)
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+}
+
+export interface Recap {
+  from: string
+  to: string
+  xp: number
+  best?: DayResult
+  worst?: DayResult
+  strongest?: Stat
+  weakest?: Stat
+  percents: Record<Stat, number>
+  isThisWeek: boolean
+}
+
+/** The week that ends on the most recent Sunday (today, if it is Sunday). */
+export function recap(c: Computed, today: string): Recap | null {
+  const end = addDays(today, -weekday(today))
+  const start = addDays(end, -6)
+  const days = c.days.filter((d) => d.day >= start && d.day <= end)
+  if (!days.length) return null
+  const got = zero()
+  const avail = zero()
+  for (const d of days)
+    for (const s of STATS) {
+      got[s] += d.byStatQuest[s]
+      avail[s] += d.byStatAvailable[s]
+    }
+  const percents = zero()
+  for (const s of STATS) percents[s] = avail[s] ? Math.round((got[s] / avail[s]) * 100) : 0
+  const used = STATS.filter((s) => avail[s] > 0)
+  const sorted = [...used].sort((a, b) => percents[b] - percents[a])
+  const byXp = [...days].sort((a, b) => dayXp(b) - dayXp(a))
+  return {
+    from: start,
+    to: end,
+    xp: days.reduce((s, d) => s + dayXp(d), 0),
+    best: byXp[0],
+    worst: byXp[byXp.length - 1],
+    strongest: sorted[0],
+    weakest: sorted[sorted.length - 1],
+    percents,
+    isThisWeek: end === today,
+  }
 }

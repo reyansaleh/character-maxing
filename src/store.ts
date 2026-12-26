@@ -1,19 +1,33 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { loadAll, replaceAll, saveDay, saveMeta, type PhotoRecord } from './db'
+import { deletePhoto, loadAll, loadPhotos, replaceAll, saveAllMeta, saveDay, savePhoto, type PhotoRecord } from './db'
+import * as A from './engine/actions'
 import { dayKey } from './engine/dates'
-import { defaultQuests, defaultSettings } from './engine/defaultQuests'
-import type { Data, Day, DayLog, Profile, Settings } from './engine/types'
+import { defaultQuests, defaultSettings, emptyGame, emptyRewards } from './engine/defaultQuests'
+import type { Boss, Data, Day, DayLog, Profile, Settings, Stat } from './engine/types'
+import type { QuestInput } from './engine/actions'
+import { ding, setMuted } from './sound'
+
+export interface Photo extends PhotoRecord {
+  id: string
+  /** 'YYYY-MM' */
+  month: string
+  day: Day
+  weight: number
+  pushups?: number
+  dataUrl: string
+}
 
 interface State {
   status: 'loading' | 'ready'
   data: Data | null
+  photos: Photo[]
   /** Plain-words problem from the last save, if any. */
   error: string | null
   /** true / false once the browser has answered the "keep my data" request. */
   persisted: boolean | null
 }
 
-let state: State = { status: 'loading', data: null, error: null, persisted: null }
+let state: State = { status: 'loading', data: null, photos: [], error: null, persisted: null }
 const subs = new Set<() => void>()
 const set = (p: Partial<State>) => {
   state = { ...state, ...p }
@@ -51,7 +65,10 @@ const saveFailed = (e: unknown) => {
 
 export async function init() {
   try {
-    set({ data: await loadAll(), status: 'ready' })
+    const data = await loadAll()
+    set({ data, status: 'ready', photos: data ? ((await loadPhotos()) as Photo[]) : [] })
+    setMuted(!!data?.settings.mute)
+    if (data) saveAllMeta(data).catch(saveFailed) // writes migrated fields once
   } catch (e) {
     set({ status: 'ready', error: 'Could not open the saved data on this phone.' })
     console.error(e)
@@ -66,9 +83,14 @@ export async function init() {
 
 export const clearError = () => set({ error: null })
 
-function mutateData(next: Data) {
+/** Saves new data. If a day changed, pass it so only that day is written. */
+function commit(next: Data, day?: Day, log?: DayLog) {
   set({ data: next, error: null })
+  saveAllMeta(next).catch(saveFailed)
+  if (day && log) saveDay(log).catch(saveFailed)
 }
+
+const cur = () => state.data
 
 export async function awaken(p: Omit<Profile, 'createdAt'>) {
   const data: Data = {
@@ -76,52 +98,98 @@ export async function awaken(p: Omit<Profile, 'createdAt'>) {
     settings: defaultSettings(p.startDate),
     quests: defaultQuests(p.startDate),
     days: {},
+    rewards: emptyRewards(),
+    game: emptyGame(),
   }
   try {
     await replaceAll(data)
-    mutateData(data)
+    set({ data, error: null, photos: [] })
   } catch (e) {
     saveFailed(e)
   }
 }
 
 function patchDay(day: Day, fn: (log: DayLog) => DayLog) {
-  const data = state.data
-  if (!data) return
-  const log = fn(data.days[day] ?? { day, done: {} })
-  mutateData({ ...data, days: { ...data.days, [day]: log } })
-  saveDay(log).catch(saveFailed)
+  const d = cur()
+  if (!d) return
+  const r = A.patchLog(d, day, fn)
+  commit(r.data, day, r.log)
 }
 
 export function toggleQuest(day: Day, id: string) {
   patchDay(day, (log) => {
     const done = { ...log.done }
     if (done[id]) delete done[id]
-    else done[id] = true
+    else {
+      done[id] = true
+      ding()
+    }
     return { ...log, done }
   })
 }
+export const setSleep = (day: Day, hours: number | undefined) =>
+  patchDay(day, (l) => {
+    if ((hours ?? 0) >= 8 && (l.sleepHours ?? 0) < 8) ding()
+    return { ...l, sleepHours: hours }
+  })
+export const setPenaltyDone = (day: Day, v: boolean) => patchDay(day, (l) => ({ ...l, penaltyDone: v }))
+export const setSwapped = (day: Day, v: boolean) => patchDay(day, (l) => ({ ...l, swapped: v || undefined }))
+export const setExtraTraining = (day: Day, v: boolean) => patchDay(day, (l) => ({ ...l, extraTraining: v || undefined }))
+export const setNoPhone = (day: Day, v: boolean) => patchDay(day, (l) => ({ ...l, noPhone: v || undefined }))
 
-export function setSleep(day: Day, hours: number | undefined) {
-  patchDay(day, (log) => ({ ...log, sleepHours: hours }))
+function edit(fn: (d: Data) => Data) {
+  const d = cur()
+  if (d) commit(fn(d))
 }
-
-export function setPenaltyDone(day: Day, v: boolean) {
-  patchDay(day, (log) => ({ ...log, penaltyDone: v }))
-}
-
 export function patchSettings(fn: (s: Settings) => Settings) {
-  const data = state.data
-  if (!data) return
-  const settings = fn(data.settings)
-  mutateData({ ...data, settings })
-  saveMeta('settings', settings).catch(saveFailed)
+  edit((d) => ({ ...d, settings: fn(d.settings) }))
+}
+export const addQuest = (input: QuestInput, today: Day) => edit((d) => A.addQuest(d, input, today))
+export const updateQuest = (id: string, patch: Partial<QuestInput>, today: Day) => edit((d) => A.updateQuest(d, id, patch, today))
+export const deleteQuest = (id: string, today: Day) => edit((d) => A.deleteQuest(d, id, today))
+export const reorderQuests = (ids: string[], today: Day) => edit((d) => A.reorderQuests(d, ids, today))
+export const extractShadow = (questId: string, name: string, today: Day) => edit((d) => A.extractShadow(d, questId, name, today))
+export const returnShadow = (id: string, today: Day) => edit((d) => A.returnShadow(d, id, today))
+export const renameShadow = (id: string, name: string) => edit((d) => A.renameShadow(d, id, name))
+export const setBoss = (kind: Boss['kind'], title: string, today: Day) => edit((d) => A.setBoss(d, kind, title, today))
+export const tickCustomBoss = (month: string, today: Day, done: boolean) => edit((d) => A.tickCustomBoss(d, month, today, done))
+export const startJob = (rank: string, today: Day) => edit((d) => A.startJob(d, rank, today))
+export const finishBook = (next: string, today: Day) => edit((d) => A.finishBook(d, next, today))
+export const setClaimed = (id: string, v: boolean, today: Day) => edit((d) => A.setClaimed(d, id, v, today))
+export const setCustomReward = (id: string, text: string) => edit((d) => A.setCustomReward(d, id, text))
+export const setTitle = (id: string | null) => edit((d) => ({ ...d, game: { ...d.game, title: id } }))
+export const setTheme = (rank: string | null) => patchSettings((s) => ({ ...s, theme: rank }))
+export const setMute = (mute: boolean) => {
+  setMuted(mute)
+  patchSettings((s) => ({ ...s, mute }))
+}
+export const setLastSeen = (level: number, rank: string) => patchSettings((s) => ({ ...s, lastSeen: { level, rank } }))
+export type { Stat }
+
+export async function addPhoto(p: Photo) {
+  try {
+    // one photo per month: a new one replaces the old one
+    const old = state.photos.filter((x) => x.month === p.month)
+    await savePhoto(p)
+    for (const o of old) if (o.id !== p.id) await deletePhoto(o.id)
+    set({ photos: [...state.photos.filter((x) => x.month !== p.month), p].sort((a, b) => a.month.localeCompare(b.month)) })
+  } catch (e) {
+    saveFailed(e)
+  }
+}
+export async function removePhoto(id: string) {
+  try {
+    await deletePhoto(id)
+    set({ photos: state.photos.filter((x) => x.id !== id) })
+  } catch (e) {
+    saveFailed(e)
+  }
 }
 
 export async function replaceEverything(data: Data, photos?: PhotoRecord[]) {
   try {
     await replaceAll(data, photos)
-    mutateData(data)
+    set({ data, error: null, photos: photos ? (photos as Photo[]) : state.photos })
     return true
   } catch (e) {
     saveFailed(e)

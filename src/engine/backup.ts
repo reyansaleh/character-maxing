@@ -1,8 +1,9 @@
 import { isDay } from './dates'
+import { migrate } from './migrate'
 import type { Data } from './types'
 
 export const BACKUP_FORMAT = 'character-maxing-backup'
-export const BACKUP_VERSION = 1
+export const BACKUP_VERSION = 2
 
 export interface Backup {
   format: typeof BACKUP_FORMAT
@@ -42,6 +43,8 @@ export function checkData(d: unknown): string | null {
     !isDay(s.talk.startDay)
   )
     return 'Your settings are missing or damaged.'
+  if (d.rewards !== undefined && !isObj(d.rewards)) return 'The rewards part is damaged.'
+  if (d.game !== undefined && !isObj(d.game)) return 'The game part is damaged.'
   if (!Array.isArray(d.quests)) return 'The quest list is missing.'
   for (const q of d.quests) {
     if (!isObj(q) || !isStr(q.id) || !Array.isArray(q.versions) || q.versions.length === 0) return 'A quest is damaged.'
@@ -85,6 +88,7 @@ export function parseBackup(text: string): ParseResult {
   if (raw.photos !== undefined && (!Array.isArray(raw.photos) || raw.photos.some((p) => !isObj(p) || !isStr(p.id))))
     return { ok: false, error: 'The photos in this backup are damaged.' }
   const backup = raw as unknown as Backup
+  backup.data = migrate(backup.data)
   return {
     ok: true,
     backup,

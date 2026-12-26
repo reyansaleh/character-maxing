@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compute, goalFor, multiplierFor, resolveQuests } from './compute'
 import { addDays, dayKey, weekday } from './dates'
-import { defaultQuests, defaultSettings } from './defaultQuests'
+import { defaultQuests, defaultSettings, emptyGame, emptyRewards } from './defaultQuests'
 import { levelForXp, RANKS, rankForXp, xpForLevel } from './levels'
 import { makeBackup, parseBackup } from './backup'
 import type { Data, Day, DayLog } from './types'
@@ -15,6 +15,8 @@ function newData(start: Day = START): Data {
     settings: defaultSettings(start),
     quests: defaultQuests(start),
     days: {},
+    rewards: emptyRewards(),
+    game: emptyGame(),
   }
 }
 

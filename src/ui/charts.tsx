@@ -68,7 +68,7 @@ export function LineChart({ days }: { days: DayResult[] }) {
 }
 
 /** One month as a calendar. Brighter = more XP that day. */
-export function Heatmap({ month, days, today }: { month: string; days: DayResult[]; today: string }) {
+export function Heatmap({ month, days, today, onPick }: { month: string; days: DayResult[]; today: string; onPick?: (day: string) => void }) {
   const [y, m] = month.split('-').map(Number)
   const first = new Date(y, m - 1, 1, 12)
   const count = new Date(y, m, 0).getDate()
@@ -83,8 +83,15 @@ export function Heatmap({ month, days, today }: { month: string; days: DayResult
         const key = `${month}-${String(n).padStart(2, '0')}`
         const d = by.get(key)
         const ratio = d ? Math.min(1, dayXp(d) / Math.max(1, d.available)) : 0
+        const cls = 'hc' + (key === today ? ' today' : '') + (d?.goalHit ? ' hit' : '')
+        if (onPick && d)
+          return (
+            <button key={i} className={cls} style={{ ['--r' as string]: ratio }} onClick={() => onPick(key)} aria-label={`Open ${key}`}>
+              {n}
+            </button>
+          )
         return (
-          <span key={i} className={'hc' + (key === today ? ' today' : '') + (d?.goalHit ? ' hit' : '')} style={{ ['--r' as string]: ratio }}>
+          <span key={i} className={cls} style={{ ['--r' as string]: ratio }}>
             {n}
           </span>
         )
