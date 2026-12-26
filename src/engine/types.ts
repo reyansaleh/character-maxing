@@ -113,6 +113,10 @@ export interface DayResult {
   streakAfter: number
   shieldsAfter: number
   byStatBase: Record<Stat, number>
+  /** Base XP done from the normal (non-bonus) quests, per stat. */
+  byStatQuest: Record<Stat, number>
+  /** XP earned per stat (quests times the multiplier, plus bonuses). */
+  byStatEarned: Record<Stat, number>
   byStatAvailable: Record<Stat, number>
 }
 

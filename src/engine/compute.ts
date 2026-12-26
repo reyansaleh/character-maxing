@@ -72,16 +72,24 @@ export function compute(data: Pick<Data, 'profile' | 'quests' | 'days'>, today: 
       .map((q) => ({ ...q, done: isDone(q, log) }))
 
     const byStatBase = zeroStats()
+    const byStatQuest = zeroStats()
+    const byStatBonus = zeroStats()
     const byStatAvailable = zeroStats()
     let available = 0
     let questBase = 0
     let bonusBase = 0
     for (const q of quests) {
       if (q.bonus) {
-        if (q.done) bonusBase += q.xp
+        if (q.done) {
+          bonusBase += q.xp
+          byStatBonus[q.stat] += q.xp
+        }
       } else {
         available += q.xp
-        if (q.done) questBase += q.xp
+        if (q.done) {
+          questBase += q.xp
+          byStatQuest[q.stat] += q.xp
+        }
         byStatAvailable[q.stat] += q.xp
       }
       if (q.done) byStatBase[q.stat] += q.xp
@@ -107,6 +115,8 @@ export function compute(data: Pick<Data, 'profile' | 'quests' | 'days'>, today: 
     const streakBefore = streak
     const multiplier = multiplierFor(streakBefore)
     const earned = Math.round(questBase * multiplier) + bonusBase
+    const byStatEarned = zeroStats()
+    for (const st of STATS) byStatEarned[st] = Math.round(byStatQuest[st] * multiplier) + byStatBonus[st]
 
     let streakBonusXp = 0
     let shieldUsed = false
@@ -169,6 +179,8 @@ export function compute(data: Pick<Data, 'profile' | 'quests' | 'days'>, today: 
       streakAfter: streak,
       shieldsAfter: shields,
       byStatBase,
+      byStatQuest,
+      byStatEarned,
       byStatAvailable,
     })
   }

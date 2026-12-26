@@ -2,12 +2,15 @@ import { useRef, useState } from 'react'
 import { loadPhotos } from '../db'
 import { makeBackup, parseBackup, type ParseResult } from '../engine/backup'
 import type { Data, Day } from '../engine/types'
+import { skillText } from '../engine/weekly'
 import { patchSettings, replaceEverything, useStore } from '../store'
 
 export function More({ data, today }: { data: Data; today: Day }) {
   return (
     <main className="screen">
       <Before data={data} />
+      <Reading data={data} />
+      {skillText(data.settings, today).needsNext && <NextSkill data={data} today={today} />}
       <WeeklySteps data={data} today={today} />
       <Backup data={data} />
       <Storage />
@@ -149,7 +152,7 @@ function Backup({ data }: { data: Data }) {
             This file is for <b>{parsed.summary.name}</b>: {parsed.summary.days} days logged
             {parsed.summary.photos ? `, ${parsed.summary.photos} photos` : ''}. Loading it will <b>replace everything</b> on this phone.
           </p>
-          <div className="row">
+          <div className="rowbtns">
             <button className="btn danger" onClick={confirm}>Replace my data</button>
             <button className="btn" onClick={() => setParsed(null)}>Cancel</button>
           </div>
@@ -167,6 +170,73 @@ function Storage() {
       <p className="small">
         Your data stays on this phone. {persisted === true ? 'The browser agreed to keep it.' : persisted === false ? 'The browser did not promise to keep it. Export a backup now and then.' : 'Checking…'}
       </p>
+    </section>
+  )
+}
+
+function Reading({ data }: { data: Data }) {
+  const [open, setOpen] = useState(false)
+  const [title, setTitle] = useState('')
+  return (
+    <section className="panel">
+      <div className="panel-tag">READING</div>
+      <p>Now reading: <b>{data.settings.book}</b></p>
+      <p className="muted small">Books finished with this app: {data.settings.booksFinished}</p>
+      {open ? (
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!title.trim()) return
+            patchSettings((s) => ({ ...s, booksFinished: s.booksFinished + 1, book: title.trim() }))
+            setOpen(false)
+            setTitle('')
+          }}
+        >
+          <label>
+            Next book title
+            <input value={title} onChange={(e) => setTitle(e.target.value)} autoFocus />
+          </label>
+          <div className="rowbtns">
+            <button className="btn primary" disabled={!title.trim()}>Save</button>
+            <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </form>
+      ) : (
+        <button className="btn" onClick={() => setOpen(true)}>Finished book</button>
+      )}
+    </section>
+  )
+}
+
+function NextSkill({ data, today }: { data: Data; today: Day }) {
+  const [name, setName] = useState('')
+  const [steps, setSteps] = useState(['', '', ''])
+  const ok = name.trim() && steps.every((x) => x.trim())
+  return (
+    <section className="panel">
+      <div className="panel-tag">NEXT SKILL</div>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (!ok) return
+          patchSettings((s) => ({ ...s, skill: { name: name.trim(), steps: steps.map((x) => x.trim()), startDay: today } }))
+        }}
+      >
+        <p className="ok">You finished “{data.settings.skill.name}”. Enter your next skill and its 3 weekly steps.</p>
+        <label>
+          Next skill
+          <input value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {steps.map((x, i) => (
+          <label key={i}>
+            Week {i + 1}
+            <input value={x} onChange={(e) => setSteps(steps.map((y, j) => (j === i ? e.target.value : y)))} />
+          </label>
+        ))}
+        <button className="btn primary" disabled={!ok}>Start this skill today</button>
+      </form>
     </section>
   )
 }

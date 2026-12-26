@@ -19,7 +19,7 @@ export function questLabel(q: ResolvedQuest, s: Settings, day: Day, readPages: 1
       return { title: `10 minutes on my skill: ${t.name}`, sub: t.needsNext ? 'Pick your next skill below' : `Step ${t.step} of ${t.total}: ${t.text}` }
     }
     default:
-      const t = q.name.replace(/^Bonus: /, '')
-      return { title: q.bonus ? t[0].toUpperCase() + t.slice(1) : t, sub: q.hint }
+      const t = q.name.replace(/^(Bonus|Morning|Night): /, '')
+      return { title: t[0].toUpperCase() + t.slice(1), sub: q.hint }
   }
 }

@@ -317,3 +317,44 @@ describe('backup', () => {
     expect(parseBackup(JSON.stringify(newer)).ok).toBe(false)
   })
 })
+
+import { monthSummary, radarPercents, statTotals, series, prevMonth, nextMonth } from './stats'
+
+describe('stats for the Status and Progress tabs', () => {
+  it('radar is percent of available XP per stat over finished days', () => {
+    const d = newData()
+    doAll(d, START)
+    d.days[addDays(START, 1)] = { day: addDays(START, 1), done: {}, sleepHours: 0 } // empty day
+    const c = compute(d, addDays(START, 2))
+    const r = radarPercents(c)
+    expect(r.look).toBe(50)
+    expect(r.talk).toBe(50)
+    expect(r.code).toBe(50)
+  })
+  it('stat totals add up quest XP and bonuses per stat', () => {
+    const d = newData()
+    doAll(d, START)
+    const t = statTotals(compute(d, START))
+    expect(t.look).toBe(70 + 5)
+    expect(t.body).toBe(70)
+    expect(t.mind).toBe(30 + 5)
+    expect(t.talk).toBe(10)
+    expect(t.code).toBe(20)
+  })
+  it('series returns the last N days or all', () => {
+    const d = newData()
+    const c = compute(d, addDays(START, 40))
+    expect(series(c, 7)).toHaveLength(7)
+    expect(series(c, 30)).toHaveLength(30)
+    expect(series(c, 'all')).toHaveLength(41)
+  })
+  it('month summary and month navigation', () => {
+    const d = newData()
+    for (let i = 0; i < 5; i++) doGoal(d, addDays(START, i))
+    const m = monthSummary(compute(d, addDays(START, 4)), '2026-12')
+    expect(m.goalDays).toBe(4) // Dec 28, 29, 30, 31
+    expect(m.daysLogged).toBe(4)
+    expect(prevMonth('2026-01')).toBe('2025-12')
+    expect(nextMonth('2026-12')).toBe('2027-01')
+  })
+})
