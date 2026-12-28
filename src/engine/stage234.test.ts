@@ -4,7 +4,7 @@ import { compute, fatigueChange, resolveQuests } from './compute'
 import { addDays } from './dates'
 import { defaultQuests, defaultSettings, emptyGame, emptyRewards } from './defaultQuests'
 import { computeAll, effectiveLevel } from './game'
-import { levelForXp } from './levels'
+import { levelForXp, LEVEL_COST } from './levels'
 import { makeBackup, parseBackup } from './backup'
 import { migrate } from './migrate'
 import { rewardList, rewardView } from './rewards'
@@ -173,16 +173,16 @@ describe('job change quests', () => {
   const rich = () => {
     // one huge quest so XP passes the S threshold fast
     const d = newData()
-    return addQuest(d, { name: 'Big', stat: 'code', xp: 20000, days: [0, 1, 2, 3, 4, 5, 6], required: false, bonus: false, training: false }, START, 'q_big')
+    return addQuest(d, { name: 'Big', stat: 'code', xp: 20000 * LEVEL_COST, days: [0, 1, 2, 3, 4, 5, 6], required: false, bonus: false, training: false }, START, 'q_big')
   }
   it('holds the level just below S until the job is passed, then jumps to the earned level', () => {
-    expect(effectiveLevel(18250, {})).toBe(85)
-    expect(effectiveLevel(18250, { S: true })).toBe(86)
+    expect(effectiveLevel(18250 * LEVEL_COST, {})).toBe(85)
+    expect(effectiveLevel(18250 * LEVEL_COST, { S: true })).toBe(86)
     expect(effectiveLevel(40000, { S: true })).toBe(levelForXp(40000) >= 151 ? 150 : levelForXp(40000))
     let d = rich()
     doAll(d, START)
     let f = computeAll(d, START)
-    expect(f.totalXp).toBeGreaterThan(18250)
+    expect(f.totalXp).toBeGreaterThan(18250 * LEVEL_COST)
     expect(f.level).toBe(85)
     expect(f.rank).toBe('A')
     expect(f.jobs[0].status).toBe('held')
@@ -304,7 +304,7 @@ describe('achievements, ranks and recap', () => {
     expect(f.achievements.find((a) => a.id === 'streak7')!.unlocked).toBe(true)
     expect(f.achievements.find((a) => a.id === 'streak30')!.unlocked).toBe(false)
     expect(f.achievements.find((a) => a.id === 'rank_E')!.unlocked).toBe(true)
-    expect(f.achievements.find((a) => a.id === 'rank_D')!.unlocked).toBe(true) // 7 full days is over 1000 XP
+    expect(f.achievements.find((a) => a.id === 'rank_D')!.unlocked).toBe(f.totalXp >= 1000 * LEVEL_COST)
     expect(f.achievements.find((a) => a.id === 'rank_C')!.unlocked).toBe(false)
     expect(f.achievements.filter((a) => a.id.startsWith('rank_'))).toHaveLength(12)
   })

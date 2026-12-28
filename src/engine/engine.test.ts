@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { compute, goalFor, multiplierFor, resolveQuests } from './compute'
 import { addDays, dayKey, weekday } from './dates'
 import { defaultQuests, defaultSettings, emptyGame, emptyRewards } from './defaultQuests'
-import { levelForXp, RANKS, rankForXp, xpForLevel } from './levels'
+import { levelForXp, LEVEL_COST, RANKS, rankForXp, xpForLevel } from './levels'
 import { makeBackup, parseBackup } from './backup'
 import type { Data, Day, DayLog } from './types'
 
@@ -53,13 +53,13 @@ describe('levels (section 4 totals)', () => {
     }
   })
   it('matches the table values', () => {
-    const totals = [0, 1000, 3250, 7250, 12250, 18250, 23500, 33500, 44750, 69750, 94750, 119750]
+    const totals = [0, 1000, 3250, 7250, 12250, 18250, 23500, 33500, 44750, 69750, 94750, 119750].map((x) => x * LEVEL_COST)
     expect(RANKS.map((r) => r.totalXp)).toEqual(totals)
     expect(levelForXp(0)).toBe(1)
-    expect(levelForXp(99)).toBe(1)
-    expect(levelForXp(100)).toBe(2)
-    expect(levelForXp(1150)).toBe(12)
-    expect(levelForXp(200000)).toBe(301 + Math.floor((200000 - 119750) / 500))
+    expect(levelForXp(100 * LEVEL_COST - 1)).toBe(1)
+    expect(levelForXp(100 * LEVEL_COST)).toBe(2)
+    expect(levelForXp(1150 * LEVEL_COST)).toBe(12)
+    expect(levelForXp(200000 * LEVEL_COST)).toBe(301 + Math.floor((200000 - 119750) / 500))
   })
 })
 
